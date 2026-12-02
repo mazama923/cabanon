@@ -9,6 +9,8 @@ import gleam/json
 import gleam/list
 import gleam/option.{type Option, None, Some}
 import gleam/string
+import i18n.{type Language, English, French}
+import language_storage
 import lustre
 import lustre/attribute.{
   attribute, class, disabled, min, placeholder, selected, step, type_, value,
@@ -27,6 +29,7 @@ type Section {
 type Model {
   Model(
     demo: Bool,
+    language: Language,
     release_version: Option(String),
     current_period: String,
     section: Section,
@@ -111,6 +114,7 @@ type HouseholdStatus {
 }
 
 type Message {
+  ChangeLanguage(Language)
   ShowHousehold
   ShowConstruction
   AddExpense
@@ -250,9 +254,11 @@ fn start(demo: Bool) {
 }
 
 fn init(demo: Bool) -> #(Model, Effect(Message)) {
+  let language = i18n.from_code(language_storage.load())
   let model =
     Model(
       demo:,
+      language:,
       release_version: None,
       current_period: api_url.planning_period(),
       section: HouseholdSection,
@@ -421,6 +427,10 @@ fn demo_model(model: Model) -> Model {
 
 fn update(model: Model, message: Message) -> #(Model, Effect(Message)) {
   case message {
+    ChangeLanguage(language) -> {
+      language_storage.save(i18n.code(language))
+      no_effect(Model(..model, language: language))
+    }
     ShowHousehold -> no_effect(Model(..model, section: HouseholdSection))
     ShowConstruction -> no_effect(Model(..model, section: ConstructionSection))
     AddExpense ->
@@ -1668,11 +1678,14 @@ fn release_version_decoder() -> decode.Decoder(String) {
 fn view_release_version(model: Model) -> Element(Message) {
   case model.release_version {
     Some(version) ->
-      html.p([class("version-label")], [html.text("Version " <> version)])
+      html.p([class("version-label")], [
+        ui_text("Version "),
+        html.text(version),
+      ])
     None ->
       case model.demo {
-        True -> html.p([class("version-label")], [html.text("Demo build")])
-        False -> html.text("")
+        True -> html.p([class("version-label")], [ui_text("Demo build")])
+        False -> ui_text("")
       }
   }
 }
@@ -1730,10 +1743,10 @@ fn view_household(model: Model) -> Element(Message) {
     [] -> [
       html.div([class("empty-state")], [
         html.div([class("empty-icon"), attribute("aria-hidden", "true")], [
-          html.text("+"),
+          ui_text("+"),
         ]),
-        html.h3([], [html.text("No expense items yet")]),
-        html.p([], [html.text("Add an expense to start the calculation.")]),
+        html.h3([], [ui_text("No expense items yet")]),
+        html.p([], [ui_text("Add an expense to start the calculation.")]),
       ]),
     ]
     expenses ->
@@ -1745,42 +1758,80 @@ fn view_household(model: Model) -> Element(Message) {
   html.main([class("page-shell")], [
     html.header([class("topbar")], [
       html.div([class("brand-mark"), attribute("aria-hidden", "true")], [
-        html.text("c"),
+        ui_text("c"),
       ]),
       html.div([], [
-        html.p([class("brand-name")], [html.text("cabanon")]),
-        html.p([class("brand-caption")], [html.text("HOME FINANCES")]),
+        html.p([class("brand-name")], [ui_text("cabanon")]),
+        html.p([class("brand-caption")], [ui_text("HOME FINANCES")]),
       ]),
+      view_language_toggle(model.language),
     ]),
     view_navigation(model.section),
     html.section([class("hero")], [
-      html.p([class("eyebrow")], [html.text("SHARED BUDGET")]),
+      html.p([class("eyebrow")], [ui_text("SHARED BUDGET")]),
       html.h1([], [
-        html.text("Household expenses, "),
-        html.span([class("hero-accent")], [html.text("split with clarity.")]),
+        ui_text("Household expenses, "),
+        html.span([class("hero-accent")], [ui_text("split with clarity.")]),
       ]),
       html.p([class("hero-copy")], [
-        html.text(
+        ui_text(
           "Add household expenses and see the total and everyone's share.",
         ),
       ]),
     ]),
     html.section([class("overview-grid")], [
+      html.div([class("summary-card summary-card-share")], [
+        html.div([class("share-card-main")], [
+          html.p([class("summary-label share-label")], [
+            ui_text("SHARE PER PERSON"),
+          ]),
+          html.p(
+            [
+              class("summary-value share-value"),
+              attribute("aria-live", "polite"),
+            ],
+            [ui_text(share_value)],
+          ),
+          html.p([class("share-note " <> share_note_class)], [
+            html.text(share_note),
+          ]),
+        ]),
+        html.div([class("share-people")], [
+          html.label([class("field-label"), attribute("for", "people-count")], [
+            ui_text("PEOPLE IN HOUSEHOLD"),
+          ]),
+          html.input([
+            class("people-input"),
+            attribute("id", "people-count"),
+            type_("number"),
+            min("1"),
+            step("1"),
+            value(model.people),
+            placeholder("2"),
+            attribute("inputmode", "numeric"),
+            disabled(household_controls_disabled),
+            event.on_input(ChangePeople),
+          ]),
+          html.p([class("summary-note")], [
+            ui_text("Equal split for everyone"),
+          ]),
+        ]),
+      ]),
       html.div([class("summary-card")], [
-        html.p([class("summary-label")], [html.text("TOTAL EXPENSES")]),
+        html.p([class("summary-label")], [ui_text("TOTAL EXPENSES")]),
         html.p([class("summary-value"), attribute("aria-live", "polite")], [
-          html.text(total_value),
+          ui_text(total_value),
         ]),
         html.p([class("budget-change-note"), attribute("aria-live", "polite")], [
           html.text(budget_change),
         ]),
         html.p([class("summary-note")], [
-          html.text("Before using account funds"),
+          ui_text("Before using account funds"),
         ]),
       ]),
-      html.div([class("summary-card summary-card-accent")], [
+      html.div([class("summary-card")], [
         html.label([class("field-label"), attribute("for", "account-balance")], [
-          html.text("CURRENT ACCOUNT BALANCE"),
+          ui_text("CURRENT ACCOUNT BALANCE"),
         ]),
         html.div([class("money-field balance-field")], [
           html.input([
@@ -1788,7 +1839,7 @@ fn view_household(model: Model) -> Element(Message) {
             attribute("id", "account-balance"),
             type_("text"),
             value(model.balance),
-            placeholder("0.00"),
+            placeholder(translated("0.00")),
             attribute("inputmode", "decimal"),
             attribute("aria-invalid", balance_aria_invalid),
             attribute("aria-describedby", "account-balance-note"),
@@ -1797,9 +1848,7 @@ fn view_household(model: Model) -> Element(Message) {
           ]),
           html.span(
             [class("currency-symbol"), attribute("aria-hidden", "true")],
-            [
-              html.text("€"),
-            ],
+            [ui_text("€")],
           ),
         ]),
         html.p(
@@ -1807,58 +1856,27 @@ fn view_household(model: Model) -> Element(Message) {
           [html.text(balance_note)],
         ),
         html.p([class("field-hint")], [
-          html.text("Refresh this value after checking the shared account."),
+          ui_text("Refresh this value after checking the shared account."),
         ]),
       ]),
       html.div([class("summary-card")], [
-        html.p([class("summary-label")], [html.text("CONTRIBUTIONS NEEDED")]),
+        html.p([class("summary-label")], [ui_text("CONTRIBUTIONS NEEDED")]),
         html.p([class("summary-value"), attribute("aria-live", "polite")], [
-          html.text(contribution_value),
+          ui_text(contribution_value),
         ]),
         html.p([class(contribution_note_class)], [
-          html.text(contribution_note),
+          ui_text(contribution_note),
         ]),
-      ]),
-      html.div([class("summary-card")], [
-        html.label([class("field-label"), attribute("for", "people-count")], [
-          html.text("PEOPLE IN HOUSEHOLD"),
-        ]),
-        html.input([
-          class("people-input"),
-          attribute("id", "people-count"),
-          type_("number"),
-          min("1"),
-          step("1"),
-          value(model.people),
-          placeholder("2"),
-          attribute("inputmode", "numeric"),
-          disabled(household_controls_disabled),
-          event.on_input(ChangePeople),
-        ]),
-        html.p([class("summary-note")], [html.text("Equal split for everyone")]),
-        html.p([class("summary-label share-label")], [
-          html.text("SHARE PER PERSON"),
-        ]),
-        html.p(
-          [
-            class("summary-value summary-value-small"),
-            attribute("aria-live", "polite"),
-          ],
-          [
-            html.text(share_value),
-          ],
-        ),
-        html.p([class(share_note_class)], [html.text(share_note)]),
       ]),
     ]),
     html.section([class("expense-panel")], [
       html.div([class("panel-heading")], [
         html.div([], [
-          html.p([class("eyebrow eyebrow-dark")], [html.text("YOUR BUDGET")]),
-          html.h2([], [html.text("Plan for " <> model.current_period)]),
+          html.p([class("eyebrow eyebrow-dark")], [ui_text("YOUR BUDGET")]),
+          html.h2([], [ui_text("Plan for "), html.text(model.current_period)]),
         ]),
         html.p([class("panel-hint")], [
-          html.text(
+          ui_text(
             "New months reuse the last plan. Review variable estimates and update the account balance; this is a forecast, not actual spending.",
           ),
         ]),
@@ -1875,13 +1893,13 @@ fn view_household(model: Model) -> Element(Message) {
           ],
           [
             html.span([class("add-icon"), attribute("aria-hidden", "true")], [
-              html.text("+"),
+              ui_text("+"),
             ]),
-            html.text("Add an expense"),
+            ui_text("Add an expense"),
           ],
         ),
         html.p([class(household_note_class), attribute("aria-live", "polite")], [
-          html.text(case model.demo {
+          ui_text(case model.demo {
             True -> "Demo data stays in this browser session."
             False -> household_status_note(model.household_status)
           }),
@@ -1890,7 +1908,7 @@ fn view_household(model: Model) -> Element(Message) {
     ]),
     view_contribution_history(model),
     html.footer([class("page-footer")], [
-      html.text("A shared budget everyone can understand."),
+      ui_text("A shared budget everyone can understand."),
       view_release_version(model),
     ]),
   ])
@@ -1906,25 +1924,25 @@ fn view_contribution_history(model: Model) -> Element(Message) {
     False -> "Save this month"
   }
   let feedback = case model.history_error {
-    "" -> html.text("")
+    "" -> ui_text("")
     message ->
       html.p([class("field-error form-error"), attribute("role", "alert")], [
-        html.text(message),
+        ui_text(message),
       ])
   }
   let history_rows = case model.history_loading {
     True -> [
       html.p([class("summary-note")], [
-        html.text("Loading contribution history..."),
+        ui_text("Loading contribution history..."),
       ]),
     ]
     False ->
       case model.contribution_history {
         [] -> [
           html.div([class("empty-state")], [
-            html.h3([], [html.text("No months archived yet")]),
+            html.h3([], [ui_text("No months archived yet")]),
             html.p([], [
-              html.text("Your saved monthly calculations will appear here."),
+              ui_text("Your saved monthly calculations will appear here."),
             ]),
           ]),
         ]
@@ -1939,12 +1957,12 @@ fn view_contribution_history(model: Model) -> Element(Message) {
     html.div([class("panel-heading")], [
       html.div([], [
         html.p([class("eyebrow eyebrow-dark")], [
-          html.text("SAVED MONTHS"),
+          ui_text("SAVED MONTHS"),
         ]),
-        html.h2([], [html.text("Budget history")]),
+        html.h2([], [ui_text("Budget history")]),
       ]),
       html.p([class("panel-hint")], [
-        html.text(
+        ui_text(
           "The previous plan is archived when the next month starts. You can also save a reviewed contribution snapshot here.",
         ),
       ]),
@@ -1952,7 +1970,7 @@ fn view_contribution_history(model: Model) -> Element(Message) {
     html.div([class("history-save-form")], [
       html.div([class("field history-period-field")], [
         html.label([class("field-label"), attribute("for", "history-period")], [
-          html.text("Month to archive"),
+          ui_text("Month to archive"),
         ]),
         html.input([
           class("text-input"),
@@ -1972,7 +1990,7 @@ fn view_contribution_history(model: Model) -> Element(Message) {
             attribute("id", "history-period-help"),
           ],
           [
-            html.text(
+            ui_text(
               "Select a year and month. If no picker appears, enter YYYY-MM, for example 2026-06.",
             ),
           ],
@@ -1983,7 +2001,7 @@ fn view_contribution_history(model: Model) -> Element(Message) {
             attribute("id", "history-period-note"),
             attribute("aria-live", "polite"),
           ],
-          [html.text(period_note)],
+          [ui_text(period_note)],
         ),
       ]),
       html.button(
@@ -1993,7 +2011,7 @@ fn view_contribution_history(model: Model) -> Element(Message) {
           disabled(save_disabled),
           event.on_click(SaveContributionHistory),
         ],
-        [html.text(save_label)],
+        [ui_text(save_label)],
       ),
     ]),
     feedback,
@@ -2006,42 +2024,45 @@ fn view_contribution_comparison(model: Model) -> Element(Message) {
   let content = case model.history_loading {
     True ->
       html.p([class("summary-note")], [
-        html.text("Loading archived months..."),
+        ui_text("Loading archived months..."),
       ])
     False ->
       case model.contribution_history {
         [] ->
           html.p([class("summary-note")], [
-            html.text("Save a monthly snapshot to start comparing periods."),
+            ui_text("Save a monthly snapshot to start comparing periods."),
           ])
         entries ->
           html.div([], [
             html.p([class("comparison-scroll-note")], [
-              html.text("Scroll horizontally to see all comparison values."),
+              ui_text("Scroll horizontally to see all comparison values."),
             ]),
             html.div(
               [
                 class("comparison-table-wrap"),
                 attribute("role", "region"),
-                attribute("aria-label", "Monthly contribution comparison"),
+                attribute(
+                  "aria-label",
+                  translated("Monthly contribution comparison"),
+                ),
                 attribute("tabindex", "0"),
               ],
               [
                 html.table([class("comparison-table")], [
                   html.thead([], [
                     html.tr([], [
-                      html.th([attribute("scope", "col")], [html.text("Month")]),
+                      html.th([attribute("scope", "col")], [ui_text("Month")]),
                       html.th([attribute("scope", "col")], [
-                        html.text("Expenses"),
+                        ui_text("Expenses"),
                       ]),
                       html.th([attribute("scope", "col")], [
-                        html.text("Balance used"),
+                        ui_text("Balance used"),
                       ]),
                       html.th([attribute("scope", "col")], [
-                        html.text("Contributions"),
+                        ui_text("Contributions"),
                       ]),
                       html.th([attribute("scope", "col")], [
-                        html.text("Base share / person"),
+                        ui_text("Base share / person"),
                       ]),
                     ]),
                   ]),
@@ -2054,9 +2075,9 @@ fn view_contribution_comparison(model: Model) -> Element(Message) {
   }
   html.section([class("comparison-section")], [
     html.div([class("comparison-heading")], [
-      html.h3([], [html.text("Compare months")]),
+      html.h3([], [ui_text("Compare months")]),
       html.p([], [
-        html.text(
+        ui_text(
           "Each change is measured against the closest earlier archived month.",
         ),
       ]),
@@ -2121,9 +2142,9 @@ fn view_contribution_comparison_row(
     previous_share,
   ) = previous_values
   let extra_cent_note = case residents_paying_one_extra_cent {
-    0 -> "No extra-cent shares"
-    1 -> "1 person pays +0.01 €"
-    count -> int.to_string(count) <> " people pay +0.01 €"
+    0 -> translated("No extra-cent shares")
+    1 -> translated("1 person pays +0.01 €")
+    count -> int.to_string(count) <> " " <> translated("people pay +0.01 €")
   }
   html.tr([], [
     html.th([attribute("scope", "row"), class("comparison-period")], [
@@ -2148,14 +2169,14 @@ fn comparison_value_cell(
   let comparison = case previous {
     None -> "First archived month"
     Some(previous_value) ->
-      "vs previous: " <> signed_money(value - previous_value)
+      translated("vs previous: ") <> signed_money(value - previous_value)
   }
   html.td([class("comparison-value-cell")], [
-    html.span([class("comparison-value")], [html.text(format_money(value))]),
-    html.span([class("comparison-change")], [html.text(comparison)]),
+    html.span([class("comparison-value")], [ui_text(format_money(value))]),
+    html.span([class("comparison-change")], [ui_text(comparison)]),
     case note {
-      "" -> html.text("")
-      _ -> html.span([class("comparison-note")], [html.text(note)])
+      "" -> ui_text("")
+      _ -> html.span([class("comparison-note")], [ui_text(note)])
     },
   ])
 }
@@ -2166,7 +2187,7 @@ fn signed_money(cents: Int) -> String {
     False ->
       case cents < 0 {
         True -> "−" <> format_money(0 - cents)
-        False -> "No change"
+        False -> translated("No change")
       }
   }
 }
@@ -2227,11 +2248,11 @@ fn view_contribution_history_entry(
   ) = entry
   let is_open = open_period == Some(period)
   let details = case is_open {
-    False -> html.text("")
+    False -> ui_text("")
     True -> {
       let expense_rows = case expenses {
         [] -> [
-          html.p([class("summary-note")], [html.text("No expenses recorded.")]),
+          html.p([class("summary-note")], [ui_text("No expenses recorded.")]),
         ]
         lines ->
           list.map(lines, fn(expense) {
@@ -2243,24 +2264,29 @@ fn view_contribution_history_entry(
             }
             html.div([class("history-expense-row")], [
               html.span([], [
-                html.text(case string.trim(label) {
-                  "" -> "Unlabelled expense"
-                  label -> label
-                }),
+                case string.trim(label) {
+                  "" -> ui_text("Unlabelled expense")
+                  label -> html.text(label)
+                },
                 html.span([class("history-expense-category")], [
-                  html.text(category <> " · " <> kind),
+                  html.text(
+                    translated_category(category) <> " · " <> translated(kind),
+                  ),
                 ]),
               ]),
               html.span([class("history-expense-amount")], [
-                html.text(format_money(amount_cents)),
+                ui_text(format_money(amount_cents)),
               ]),
             ])
           })
       }
       let extra_cent_note = case residents_paying_one_extra_cent {
-        0 -> "No extra cent is needed."
-        1 -> "1 person pays one extra cent."
-        count -> int.to_string(count) <> " people pay one extra cent each."
+        0 -> translated("No extra cent is needed.")
+        1 -> translated("1 person pays one extra cent.")
+        count ->
+          int.to_string(count)
+          <> " "
+          <> translated("people pay one extra cent each.")
       }
       html.div([class("history-entry-details")], [
         html.div([class("history-metrics")], [
@@ -2285,7 +2311,7 @@ fn view_contribution_history_entry(
         ]),
         html.p([class("field-hint")], [
           html.text(
-            "Available balance: "
+            translated("Available balance: ")
             <> format_money(account_balance_cents)
             <> " · "
             <> extra_cent_note,
@@ -2309,12 +2335,15 @@ fn view_contribution_history_entry(
       [
         html.span([class("history-entry-period")], [html.text(period)]),
         html.span([class("history-entry-total")], [
-          html.text(format_money(contribution_total_cents) <> " to contribute"),
+          html.text(
+            format_money(contribution_total_cents)
+            <> translated(" to contribute"),
+          ),
         ]),
         html.span(
           [class("history-entry-indicator"), attribute("aria-hidden", "true")],
           [
-            html.text(case is_open {
+            ui_text(case is_open {
               True -> "−"
               False -> "+"
             }),
@@ -2328,9 +2357,55 @@ fn view_contribution_history_entry(
 
 fn view_history_metric(label: String, amount: String) -> Element(Message) {
   html.div([class("history-metric")], [
-    html.p([class("history-metric-label")], [html.text(label)]),
-    html.p([class("history-metric-value")], [html.text(amount)]),
+    html.p([class("history-metric-label")], [ui_text(label)]),
+    html.p([class("history-metric-value")], [ui_text(amount)]),
   ])
+}
+
+fn view_language_toggle(language: Language) -> Element(Message) {
+  let english_class = case language {
+    English -> "language-option language-option-active"
+    French -> "language-option"
+  }
+  let french_class = case language {
+    English -> "language-option"
+    French -> "language-option language-option-active"
+  }
+  html.div(
+    [
+      class("language-toggle"),
+      attribute("role", "group"),
+      attribute("aria-label", translated("Language")),
+    ],
+    [
+      html.button(
+        [
+          class(english_class),
+          type_("button"),
+          attribute("aria-label", translated("English")),
+          attribute("aria-pressed", case language {
+            English -> "true"
+            French -> "false"
+          }),
+          event.on_click(ChangeLanguage(English)),
+        ],
+        [ui_text("EN")],
+      ),
+      html.button(
+        [
+          class(french_class),
+          type_("button"),
+          attribute("aria-label", translated("Français")),
+          attribute("aria-pressed", case language {
+            English -> "false"
+            French -> "true"
+          }),
+          event.on_click(ChangeLanguage(French)),
+        ],
+        [ui_text("FR")],
+      ),
+    ],
+  )
 }
 
 fn view_navigation(section: Section) -> Element(Message) {
@@ -2347,7 +2422,7 @@ fn view_navigation(section: Section) -> Element(Message) {
     [
       class("section-tabs"),
       attribute("role", "group"),
-      attribute("aria-label", "Main sections"),
+      attribute("aria-label", translated("Main sections")),
     ],
     [
       html.button(
@@ -2360,7 +2435,7 @@ fn view_navigation(section: Section) -> Element(Message) {
           }),
           event.on_click(ShowHousehold),
         ],
-        [html.text("Household")],
+        [ui_text("Household")],
       ),
       html.button(
         [
@@ -2372,7 +2447,7 @@ fn view_navigation(section: Section) -> Element(Message) {
           }),
           event.on_click(ShowConstruction),
         ],
-        [html.text("Construction")],
+        [ui_text("Construction")],
       ),
     ],
   )
@@ -2395,7 +2470,7 @@ fn view_construction(model: Model) -> Element(Message) {
       case categories {
         [] -> [
           html.p([class("summary-note")], [
-            html.text(case model.construction_loading {
+            ui_text(case model.construction_loading {
               True -> "Loading category totals..."
               False -> "Category totals will appear after your first entry."
             }),
@@ -2416,17 +2491,17 @@ fn view_construction(model: Model) -> Element(Message) {
       case model.construction_loading {
         True -> [
           html.div([class("empty-state")], [
-            html.h3([], [html.text("Loading your construction history...")]),
+            html.h3([], [ui_text("Loading your construction history...")]),
           ]),
         ]
         False -> [
           html.div([class("empty-state")], [
             html.div([class("empty-icon"), attribute("aria-hidden", "true")], [
-              html.text("+"),
+              ui_text("+"),
             ]),
-            html.h3([], [html.text("No construction costs yet")]),
+            html.h3([], [ui_text("No construction costs yet")]),
             html.p([], [
-              html.text(
+              ui_text(
                 "Add your first invoice or purchase to start building the real cost history.",
               ),
             ]),
@@ -2462,22 +2537,22 @@ fn view_construction(model: Model) -> Element(Message) {
           attribute("role", "alert"),
         ],
         [
-          html.text(
+          ui_text(
             "Enter a date, a description, and a valid non-negative amount.",
           ),
         ],
       )
-    False -> html.text("")
+    False -> ui_text("")
   }
   let category_form = case model.category_form_open {
     True -> view_category_form(model)
-    False -> html.text("")
+    False -> ui_text("")
   }
   let api_feedback = case model.api_error {
-    "" -> html.text("")
+    "" -> ui_text("")
     message ->
       html.p([class("field-error form-error"), attribute("role", "alert")], [
-        html.text(message),
+        ui_text(message),
       ])
   }
   let entry_count = int.to_string(list.length(model.construction_costs))
@@ -2489,22 +2564,23 @@ fn view_construction(model: Model) -> Element(Message) {
   html.main([class("page-shell")], [
     html.header([class("topbar")], [
       html.div([class("brand-mark"), attribute("aria-hidden", "true")], [
-        html.text("c"),
+        ui_text("c"),
       ]),
       html.div([], [
-        html.p([class("brand-name")], [html.text("cabanon")]),
-        html.p([class("brand-caption")], [html.text("HOME FINANCES")]),
+        html.p([class("brand-name")], [ui_text("cabanon")]),
+        html.p([class("brand-caption")], [ui_text("HOME FINANCES")]),
       ]),
+      view_language_toggle(model.language),
     ]),
     view_navigation(model.section),
     html.section([class("hero")], [
-      html.p([class("eyebrow")], [html.text("HOUSE PROJECT")]),
+      html.p([class("eyebrow")], [ui_text("HOUSE PROJECT")]),
       html.h1([], [
-        html.text("The real cost of your "),
-        html.span([class("hero-accent")], [html.text("home.")]),
+        ui_text("The real cost of your "),
+        html.span([class("hero-accent")], [ui_text("home.")]),
       ]),
       html.p([class("hero-copy")], [
-        html.text(
+        ui_text(
           "Keep a clear history of construction, interior, and exterior spending.",
         ),
       ]),
@@ -2512,33 +2588,33 @@ fn view_construction(model: Model) -> Element(Message) {
     api_feedback,
     html.section([class("construction-overview")], [
       html.div([class("summary-card construction-total")], [
-        html.p([class("summary-label")], [html.text("TOTAL REAL COST")]),
+        html.p([class("summary-label")], [ui_text("TOTAL REAL COST")]),
         html.p([class("summary-value"), attribute("aria-live", "polite")], [
-          html.text(total),
+          ui_text(total),
         ]),
         html.p([class("summary-note")], [
-          html.text(entry_count <> " " <> entry_label),
+          html.text(entry_count <> " " <> translated(entry_label)),
         ]),
       ]),
       html.div([class("category-summary")], [
-        html.p([class("summary-label")], [html.text("COST BY CATEGORY")]),
+        html.p([class("summary-label")], [ui_text("COST BY CATEGORY")]),
         html.div([class("category-total-list")], category_cards),
       ]),
     ]),
     html.section([class("expense-panel construction-panel")], [
       html.div([class("panel-heading")], [
         html.div([], [
-          html.p([class("eyebrow eyebrow-dark")], [html.text("ADD TO HISTORY")]),
-          html.h2([], [html.text("Record a cost")]),
+          html.p([class("eyebrow eyebrow-dark")], [ui_text("ADD TO HISTORY")]),
+          html.h2([], [ui_text("Record a cost")]),
         ]),
         html.p([class("panel-hint")], [
-          html.text("Enter each purchase or invoice once, not each instalment."),
+          ui_text("Enter each purchase or invoice once, not each instalment."),
         ]),
       ]),
       html.div([class("construction-form")], [
         html.div([class("field")], [
           html.label([class("field-label"), attribute("for", "cost-date")], [
-            html.text("Date"),
+            ui_text("Date"),
           ]),
           html.input([
             class(date_class),
@@ -2559,14 +2635,14 @@ fn view_construction(model: Model) -> Element(Message) {
         html.div([class("field")], [
           html.label(
             [class("field-label"), attribute("for", "cost-description")],
-            [html.text("Description")],
+            [ui_text("Description")],
           ),
           html.input([
             class(description_class),
             attribute("id", "cost-description"),
             type_("text"),
             value(model.cost_description),
-            placeholder("e.g. Foundation work"),
+            placeholder(translated("e.g. Foundation work")),
             attribute("required", "required"),
             attribute(
               "aria-invalid",
@@ -2583,7 +2659,7 @@ fn view_construction(model: Model) -> Element(Message) {
         ]),
         html.div([class("field")], [
           html.label([class("field-label"), attribute("for", "cost-category")], [
-            html.text("Category"),
+            ui_text("Category"),
           ]),
           html.select(
             [
@@ -2601,14 +2677,14 @@ fn view_construction(model: Model) -> Element(Message) {
                   attribute("value", category),
                   selected(category == model.selected_category),
                 ],
-                category,
+                translated_category(category),
               )
             }),
           ),
         ]),
         html.div([class("field")], [
           html.label([class("field-label"), attribute("for", "cost-amount")], [
-            html.text("Amount"),
+            ui_text("Amount"),
           ]),
           html.div([class("money-field")], [
             html.input([
@@ -2616,7 +2692,7 @@ fn view_construction(model: Model) -> Element(Message) {
               attribute("id", "cost-amount"),
               type_("text"),
               value(model.cost_amount),
-              placeholder("0.00"),
+              placeholder(translated("0.00")),
               attribute("inputmode", "decimal"),
               attribute("required", "required"),
               attribute(
@@ -2631,12 +2707,12 @@ fn view_construction(model: Model) -> Element(Message) {
             html.span(
               [class("currency-symbol"), attribute("aria-hidden", "true")],
               [
-                html.text("€"),
+                ui_text("€"),
               ],
             ),
           ]),
           html.p([class("field-hint")], [
-            html.text("Use a comma or a dot for cents."),
+            ui_text("Use a comma or a dot for cents."),
           ]),
         ]),
       ]),
@@ -2656,9 +2732,9 @@ fn view_construction(model: Model) -> Element(Message) {
             ],
             [
               html.span([class("add-icon"), attribute("aria-hidden", "true")], [
-                html.text("+"),
+                ui_text("+"),
               ]),
-              html.text(case model.cost_saving {
+              ui_text(case model.cost_saving {
                 True -> "Saving..."
                 False -> "Add to history"
               }),
@@ -2671,11 +2747,11 @@ fn view_construction(model: Model) -> Element(Message) {
               disabled(model.construction_loading),
               event.on_click(ShowCategoryForm),
             ],
-            [html.text("Manage categories")],
+            [ui_text("Manage categories")],
           ),
         ]),
         html.p([class("privacy-note")], [
-          html.text(case model.demo {
+          ui_text(case model.demo {
             True -> "Demo data stays in this browser session."
             False ->
               "Construction costs and categories are saved to PostgreSQL."
@@ -2687,11 +2763,11 @@ fn view_construction(model: Model) -> Element(Message) {
     html.section([class("expense-panel history-panel")], [
       html.div([class("panel-heading")], [
         html.div([], [
-          html.p([class("eyebrow eyebrow-dark")], [html.text("YOUR RECORDS")]),
-          html.h2([], [html.text("Cost history")]),
+          html.p([class("eyebrow eyebrow-dark")], [ui_text("YOUR RECORDS")]),
+          html.h2([], [ui_text("Cost history")]),
         ]),
         html.p([class("panel-hint")], [
-          html.text(
+          ui_text(
             "Newest entries appear first. Recorded costs are not deleted.",
           ),
         ]),
@@ -2699,7 +2775,7 @@ fn view_construction(model: Model) -> Element(Message) {
       html.div([class("cost-history")], cost_rows),
     ]),
     html.footer([class("page-footer")], [
-      html.text("A clear picture of what your home really costs."),
+      ui_text("A clear picture of what your home really costs."),
       view_release_version(model),
     ]),
   ])
@@ -2710,9 +2786,9 @@ fn view_category_total(
 ) -> Element(Message) {
   let construction_costs.CategoryTotal(category, total_cents) = total
   html.div([class("category-total")], [
-    html.p([class("category-total-name")], [html.text(category)]),
+    html.p([class("category-total-name")], [ui_category(category)]),
     html.p([class("category-total-value")], [
-      html.text(format_money(total_cents)),
+      ui_text(format_money(total_cents)),
     ]),
   ])
 }
@@ -2732,11 +2808,11 @@ fn view_actual_cost(record: CostRecord, model: Model) -> Element(Message) {
         amount_cents:,
       ) = cost
       let correction_badge = case correction_count > 0 {
-        True -> html.span([class("correction-chip")], [html.text("Corrected")])
-        False -> html.text("")
+        True -> html.span([class("correction-chip")], [ui_text("Corrected")])
+        False -> ui_text("")
       }
       let history_button = case correction_count > 0 {
-        False -> html.text("")
+        False -> ui_text("")
         True ->
           html.button(
             [
@@ -2751,21 +2827,25 @@ fn view_actual_cost(record: CostRecord, model: Model) -> Element(Message) {
               ),
               event.on_click(ToggleCorrectionHistory(id)),
             ],
-            [html.text("History (" <> int.to_string(correction_count) <> ")")],
+            [
+              ui_text("History ("),
+              html.text(int.to_string(correction_count)),
+              ui_text(")"),
+            ],
           )
       }
       html.article([class("cost-entry")], [
         html.div([class("cost-entry-main")], [
           html.div([class("cost-entry-meta")], [
             html.span([class("cost-date")], [html.text(incurred_on)]),
-            html.span([class("category-chip")], [html.text(category)]),
+            html.span([class("category-chip")], [ui_category(category)]),
             correction_badge,
           ]),
           html.h3([], [html.text(description)]),
         ]),
         html.div([class("cost-entry-actions")], [
           html.p([class("cost-entry-amount")], [
-            html.text(format_money(amount_cents)),
+            ui_text(format_money(amount_cents)),
           ]),
           html.div([class("cost-entry-buttons")], [
             html.button(
@@ -2775,7 +2855,7 @@ fn view_actual_cost(record: CostRecord, model: Model) -> Element(Message) {
                 disabled(model.correction_saving),
                 event.on_click(BeginCostCorrection(id)),
               ],
-              [html.text("Correct")],
+              [ui_text("Correct")],
             ),
             history_button,
           ]),
@@ -2790,9 +2870,9 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
   let correction_error = case model.correction_form_error {
     True ->
       html.p([class("field-error form-error"), attribute("role", "alert")], [
-        html.text("Check the date, description, category, amount, and reason."),
+        ui_text("Check the date, description, category, amount, and reason."),
       ])
-    False -> html.text("")
+    False -> ui_text("")
   }
   let category_options =
     list.map(model.construction_categories, fn(category) {
@@ -2801,17 +2881,17 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
           attribute("value", category),
           selected(category == model.correction_category),
         ],
-        category,
+        translated_category(category),
       )
     })
   html.div([class("cost-correction-form")], [
     html.div([class("correction-form-heading")], [
       html.div([], [
-        html.p([class("eyebrow eyebrow-dark")], [html.text("CORRECT ENTRY")]),
-        html.h3([], [html.text("Update this construction cost")]),
+        html.p([class("eyebrow eyebrow-dark")], [ui_text("CORRECT ENTRY")]),
+        html.h3([], [ui_text("Update this construction cost")]),
       ]),
       html.p([class("field-hint")], [
-        html.text(
+        ui_text(
           "The previous values and your reason will remain in the history.",
         ),
       ]),
@@ -2820,7 +2900,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
       html.div([class("field")], [
         html.label(
           [class("field-label"), attribute("for", "correction-date-" <> id)],
-          [html.text("Date")],
+          [ui_text("Date")],
         ),
         html.input([
           class("text-input"),
@@ -2837,7 +2917,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
             class("field-label"),
             attribute("for", "correction-description-" <> id),
           ],
-          [html.text("Description")],
+          [ui_text("Description")],
         ),
         html.input([
           class("text-input"),
@@ -2851,7 +2931,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
       html.div([class("field")], [
         html.label(
           [class("field-label"), attribute("for", "correction-category-" <> id)],
-          [html.text("Category")],
+          [ui_text("Category")],
         ),
         html.select(
           [
@@ -2866,7 +2946,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
       html.div([class("field")], [
         html.label(
           [class("field-label"), attribute("for", "correction-amount-" <> id)],
-          [html.text("Amount")],
+          [ui_text("Amount")],
         ),
         html.div([class("money-field")], [
           html.input([
@@ -2874,7 +2954,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
             attribute("id", "correction-amount-" <> id),
             type_("text"),
             value(model.correction_amount),
-            placeholder("0.00"),
+            placeholder(translated("0.00")),
             attribute("inputmode", "decimal"),
             disabled(model.correction_saving),
             event.on_input(ChangeCorrectionAmount),
@@ -2882,7 +2962,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
           html.span(
             [class("currency-symbol"), attribute("aria-hidden", "true")],
             [
-              html.text("€"),
+              ui_text("€"),
             ],
           ),
         ]),
@@ -2890,14 +2970,16 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
       html.div([class("field correction-reason-field")], [
         html.label(
           [class("field-label"), attribute("for", "correction-reason-" <> id)],
-          [html.text("Reason for correction")],
+          [ui_text("Reason for correction")],
         ),
         html.input([
           class("text-input"),
           attribute("id", "correction-reason-" <> id),
           type_("text"),
           value(model.correction_reason),
-          placeholder("e.g. The invoice amount was entered incorrectly"),
+          placeholder(translated(
+            "e.g. The invoice amount was entered incorrectly",
+          )),
           disabled(model.correction_saving),
           event.on_input(ChangeCorrectionReason),
         ]),
@@ -2913,7 +2995,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
           event.on_click(SaveCostCorrection),
         ],
         [
-          html.text(case model.correction_saving {
+          ui_text(case model.correction_saving {
             True -> "Saving correction..."
             False -> "Save correction"
           }),
@@ -2926,7 +3008,7 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
           disabled(model.correction_saving),
           event.on_click(CancelCostCorrection),
         ],
-        [html.text("Cancel")],
+        [ui_text("Cancel")],
       ),
     ]),
   ])
@@ -2934,24 +3016,24 @@ fn view_cost_correction_form(model: Model, id: String) -> Element(Message) {
 
 fn view_cost_correction_history(model: Model, id: String) -> Element(Message) {
   case model.correction_history_id == Some(id) {
-    False -> html.text("")
+    False -> ui_text("")
     True ->
       case model.correction_history_loading {
         True ->
           html.p([class("correction-history-note")], [
-            html.text("Loading correction history..."),
+            ui_text("Loading correction history..."),
           ])
         False ->
           case model.correction_history_error {
             True ->
               html.p([class("field-error correction-history-note")], [
-                html.text("Correction history could not be loaded."),
+                ui_text("Correction history could not be loaded."),
               ])
             False ->
               case model.cost_corrections {
                 [] ->
                   html.p([class("correction-history-note")], [
-                    html.text("No previous versions are recorded."),
+                    ui_text("No previous versions are recorded."),
                   ])
                 corrections ->
                   html.div(
@@ -2975,15 +3057,22 @@ fn view_cost_correction(correction: CostCorrection) -> Element(Message) {
   html.article([class("correction-history-entry")], [
     html.div([], [
       html.p([class("correction-history-date")], [
-        html.text("Previous version · " <> corrected_at),
+        ui_text("Previous version · "),
+        html.text(corrected_at),
       ]),
       html.p([class("correction-history-reason")], [html.text(reason)]),
       html.p([class("correction-history-details")], [
-        html.text(incurred_on <> " · " <> category <> " · " <> description),
+        html.text(
+          incurred_on
+          <> " · "
+          <> translated_category(category)
+          <> " · "
+          <> description,
+        ),
       ]),
     ]),
     html.p([class("correction-history-amount")], [
-      html.text(format_money(amount_cents)),
+      ui_text(format_money(amount_cents)),
     ]),
   ])
 }
@@ -3006,18 +3095,18 @@ fn view_category_form(model: Model) -> Element(Message) {
   html.div([class("category-form")], [
     html.div([class("field")], [
       html.label([class("field-label"), attribute("for", "new-category")], [
-        html.text("New category"),
+        ui_text("New category"),
       ]),
       html.input([
         class("text-input"),
         attribute("id", "new-category"),
         type_("text"),
         value(model.new_category),
-        placeholder("e.g. Landscaping"),
+        placeholder(translated("e.g. Landscaping")),
         disabled(model.category_saving),
         event.on_input(ChangeNewCategory),
       ]),
-      html.p([class(feedback_class)], [html.text(feedback)]),
+      html.p([class(feedback_class)], [ui_text(feedback)]),
     ]),
     html.div([class("form-actions")], [
       html.button(
@@ -3028,7 +3117,7 @@ fn view_category_form(model: Model) -> Element(Message) {
           event.on_click(SaveCategory),
         ],
         [
-          html.text(case model.category_saving {
+          ui_text(case model.category_saving {
             True -> "Saving..."
             False -> "Save category"
           }),
@@ -3040,7 +3129,7 @@ fn view_category_form(model: Model) -> Element(Message) {
           type_("button"),
           event.on_click(CancelCategoryForm),
         ],
-        [html.text("Cancel")],
+        [ui_text("Cancel")],
       ),
     ]),
   ])
@@ -3051,7 +3140,7 @@ fn view_household_category_summary(model: Model) -> Element(Message) {
     case total_cents(model) {
       Error(Nil) ->
         html.p([class("summary-note")], [
-          html.text("Category totals appear when every amount is valid."),
+          ui_text("Category totals appear when every amount is valid."),
         ])
       Ok(total) -> {
         let categories =
@@ -3061,9 +3150,7 @@ fn view_household_category_summary(model: Model) -> Element(Message) {
         case categories {
           [] ->
             html.p([class("summary-note")], [
-              html.text(
-                "Category totals will appear as you add planned amounts.",
-              ),
+              ui_text("Category totals will appear as you add planned amounts."),
             ])
           categories ->
             html.div(
@@ -3071,12 +3158,15 @@ fn view_household_category_summary(model: Model) -> Element(Message) {
               list.map(categories, fn(category) {
                 let amount = category_total(model.expenses, category)
                 html.div([class("category-total")], [
-                  html.p([class("category-total-name")], [html.text(category)]),
+                  html.p([class("category-total-name")], [ui_category(category)]),
                   html.p([class("category-total-value")], [
-                    html.text(format_money(amount)),
+                    ui_text(format_money(amount)),
                   ]),
                   html.p([class("category-total-share")], [
-                    html.text(percentage_of_budget(amount, total) <> " of plan"),
+                    html.text(
+                      percentage_of_budget(amount, total)
+                      <> translated(" of plan"),
+                    ),
                   ]),
                 ])
               }),
@@ -3105,10 +3195,10 @@ fn budget_change_summary(
   current_total: Result(Int, Nil),
 ) -> String {
   case model.history_loading {
-    True -> "Loading comparison with the previous month..."
+    True -> translated("Loading comparison with the previous month...")
     False ->
       case previous_calendar_month(model.current_period) {
-        None -> "Previous-month comparison is unavailable."
+        None -> translated("Previous-month comparison is unavailable.")
         Some(previous_period) ->
           case
             history_total_for_period(
@@ -3117,22 +3207,25 @@ fn budget_change_summary(
             )
           {
             None ->
-              "No saved plan for "
+              translated("No saved plan for ")
               <> previous_period
-              <> "; comparison unavailable."
+              <> translated("; comparison unavailable.")
             Some(0) ->
-              "Comparison unavailable: the previous month's total was €0.00."
+              translated(
+                "Comparison unavailable: the previous month's total was €0.00.",
+              )
             Some(previous_total) ->
               case current_total {
                 Error(Nil) ->
-                  "Correct expense amounts to compare with "
+                  translated("Correct expense amounts to compare with ")
                   <> previous_period
                   <> "."
                 Ok(total) ->
                   signed_money(total - previous_total)
                   <> " ("
                   <> signed_percentage_change(total, previous_total)
-                  <> ") vs "
+                  <> ")"
+                  <> translated(" vs ")
                   <> previous_period
               }
           }
@@ -3180,7 +3273,8 @@ fn history_total_for_period(
 
 fn percentage_of_budget(amount: Int, total: Int) -> String {
   let tenths = amount * 1000 / total
-  int.to_string(tenths / 10) <> "." <> int.to_string(tenths % 10) <> "%"
+  let separator = i18n.decimal_separator(active_language())
+  int.to_string(tenths / 10) <> separator <> int.to_string(tenths % 10) <> "%"
 }
 
 fn signed_percentage_change(current: Int, previous: Int) -> String {
@@ -3198,7 +3292,12 @@ fn signed_percentage_change(current: Int, previous: Int) -> String {
     False -> change
   }
   let tenths = magnitude * 1000 / previous
-  sign <> int.to_string(tenths / 10) <> "." <> int.to_string(tenths % 10) <> "%"
+  let separator = i18n.decimal_separator(active_language())
+  sign
+  <> int.to_string(tenths / 10)
+  <> separator
+  <> int.to_string(tenths % 10)
+  <> "%"
 }
 
 fn view_expense(
@@ -3224,8 +3323,8 @@ fn view_expense(
     False -> "field-hint"
   }
   let remove_label = case string.trim(expense.label) {
-    "" -> "Remove this expense"
-    label -> "Remove the expense " <> label
+    "" -> translated("Remove this expense")
+    label -> translated("Remove the expense ") <> label
   }
   let amount_help = case amount_is_invalid {
     True -> "Enter a non-negative amount with up to two decimal places."
@@ -3233,28 +3332,28 @@ fn view_expense(
   }
   let share_note = case monthly_total, amount_cents(expense.amount) {
     Ok(total), Ok(amount) if total > 0 ->
-      percentage_of_budget(amount, total) <> " of planned expenses"
+      percentage_of_budget(amount, total) <> translated(" of planned expenses")
     _, _ -> "Share unavailable until the total is greater than €0.00."
   }
 
   html.div([class("expense-row")], [
     html.div([class("field")], [
       html.label([class("field-label"), attribute("for", label_id)], [
-        html.text("Expense"),
+        ui_text("Expense"),
       ]),
       html.input([
         class("text-input"),
         attribute("id", label_id),
         type_("text"),
         value(expense.label),
-        placeholder("e.g. Rent"),
+        placeholder(translated("e.g. Rent")),
         disabled(controls_disabled),
         event.on_input(fn(label) { ChangeLabel(expense.id, label) }),
       ]),
     ]),
     html.div([class("field")], [
       html.label([class("field-label"), attribute("for", amount_id)], [
-        html.text("Amount"),
+        ui_text("Amount"),
       ]),
       html.div([class("money-field")], [
         html.input([
@@ -3262,20 +3361,20 @@ fn view_expense(
           attribute("id", amount_id),
           type_("text"),
           value(expense.amount),
-          placeholder("0.00"),
+          placeholder(translated("0.00")),
           attribute("inputmode", "decimal"),
           attribute("aria-describedby", amount_id <> "-help"),
           disabled(controls_disabled),
           event.on_input(fn(amount) { ChangeAmount(expense.id, amount) }),
         ]),
         html.span([class("currency-symbol"), attribute("aria-hidden", "true")], [
-          html.text("€"),
+          ui_text("€"),
         ]),
       ]),
       html.p([class(amount_help_class), attribute("id", amount_id <> "-help")], [
-        html.text(amount_help),
+        ui_text(amount_help),
       ]),
-      html.p([class("expense-share")], [html.text(share_note)]),
+      html.p([class("expense-share")], [ui_text(share_note)]),
     ]),
     html.button(
       [
@@ -3285,12 +3384,12 @@ fn view_expense(
         disabled(controls_disabled),
         event.on_click(RemoveExpense(expense.id)),
       ],
-      [html.text("Remove")],
+      [ui_text("Remove")],
     ),
     html.div([class("expense-meta")], [
       html.div([class("field")], [
         html.label([class("field-label"), attribute("for", category_id)], [
-          html.text("Category"),
+          ui_text("Category"),
         ]),
         html.select(
           [
@@ -3307,14 +3406,14 @@ fn view_expense(
                 attribute("value", category),
                 selected(category == expense.category),
               ],
-              category,
+              translated_category(category),
             )
           }),
         ),
       ]),
       html.div([class("field")], [
         html.label([class("field-label"), attribute("for", kind_id)], [
-          html.text("Expense type"),
+          ui_text("Expense type"),
         ]),
         html.select(
           [
@@ -3328,11 +3427,11 @@ fn view_expense(
           [
             html.option(
               [attribute("value", "fixed"), selected(!expense.is_variable)],
-              "Fixed",
+              translated("Fixed"),
             ),
             html.option(
               [attribute("value", "variable"), selected(expense.is_variable)],
-              "Variable estimate",
+              translated("Variable estimate"),
             ),
           ],
         ),
@@ -3353,7 +3452,7 @@ fn balance_summary(
   plan: Result(household_budget.ContributionPlan, CalculationProblem),
 ) -> #(String, Bool) {
   case amount_cents(model.balance) {
-    Error(Nil) -> #("Enter a non-negative account balance.", True)
+    Error(Nil) -> #(translated("Enter a non-negative account balance."), True)
     Ok(_) ->
       case plan {
         Ok(household_budget.ContributionPlan(
@@ -3366,28 +3465,30 @@ fn balance_summary(
         )) ->
           case remaining_balance > 0 {
             True -> #(
-              format_money(remaining_balance) <> " remains after expenses.",
+              format_money(remaining_balance)
+                <> translated(" remains after expenses."),
               False,
             )
             False ->
               case balance_applied > 0 {
                 True -> #(
-                  format_money(balance_applied) <> " applied to expenses.",
+                  format_money(balance_applied)
+                    <> translated(" applied to expenses."),
                   False,
                 )
-                False -> #("No account balance applied.", False)
+                False -> #(translated("No account balance applied."), False)
               }
           }
         Error(InvalidPeople) -> #(
-          "Enter household size to calculate the remaining balance.",
+          translated("Enter household size to calculate the remaining balance."),
           False,
         )
         Error(InvalidExpense) -> #(
-          "Fix expense amounts to calculate the balance.",
+          translated("Fix expense amounts to calculate the balance."),
           True,
         )
         Error(InvalidBalance) -> #(
-          "Enter a non-negative account balance.",
+          translated("Enter a non-negative account balance."),
           True,
         )
       }
@@ -3419,7 +3520,11 @@ fn share_summary(
   plan: Result(household_budget.ContributionPlan, CalculationProblem),
 ) -> #(String, String, Bool) {
   case string.trim(model.people) {
-    "" -> #("—", "Enter the household size to see each share.", False)
+    "" -> #(
+      "—",
+      translated("Enter the household size to see each share."),
+      False,
+    )
     _ ->
       case plan {
         Ok(household_budget.ContributionPlan(
@@ -3431,17 +3536,31 @@ fn share_summary(
           extra_cent_people,
         )) -> {
           let note = case extra_cent_people {
-            0 -> "The split is exact to the cent."
-            1 -> "1 person will pay €0.01 extra to balance the split."
+            0 -> translated("The split is exact to the cent.")
+            1 ->
+              translated("1 person will pay €0.01 extra to balance the split.")
             count ->
               int.to_string(count)
-              <> " people will pay €0.01 extra to balance the split."
+              <> " "
+              <> translated("people will pay €0.01 extra to balance the split.")
           }
           #(format_money(base_share), note, False)
         }
-        Error(InvalidPeople) -> #("—", "Enter at least one person.", True)
-        Error(InvalidExpense) -> #("—", "Check invalid expense amounts.", True)
-        Error(InvalidBalance) -> #("—", "Check the account balance.", True)
+        Error(InvalidPeople) -> #(
+          "—",
+          translated("Enter at least one person."),
+          True,
+        )
+        Error(InvalidExpense) -> #(
+          "—",
+          translated("Check invalid expense amounts."),
+          True,
+        )
+        Error(InvalidBalance) -> #(
+          "—",
+          translated("Check the account balance."),
+          True,
+        )
       }
   }
 }
@@ -3506,11 +3625,26 @@ fn amount_cents(input: String) -> Result(Int, Nil) {
   }
 }
 
-fn format_money(cents: Int) -> String {
-  let fractional = case cents % 100 < 10 {
-    True -> "0" <> int.to_string(cents % 100)
-    False -> int.to_string(cents % 100)
-  }
+fn active_language() -> Language {
+  i18n.from_code(language_storage.current())
+}
 
-  int.to_string(cents / 100) <> "." <> fractional <> " €"
+fn translated_category(category: String) -> String {
+  i18n.category(active_language(), category)
+}
+
+fn translated(text: String) -> String {
+  i18n.translate(active_language(), text)
+}
+
+fn ui_text(text: String) -> Element(Message) {
+  html.text(translated(text))
+}
+
+fn ui_category(category: String) -> Element(Message) {
+  html.text(i18n.category(active_language(), category))
+}
+
+fn format_money(cents: Int) -> String {
+  i18n.money(active_language(), cents)
 }
